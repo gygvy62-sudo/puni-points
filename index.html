@@ -1,2 +1,254 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PUNI POINTS</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:20px;
+ font-family:system-ui,sans-serif;
+ background:linear-gradient(135deg,#fff4d6,#ffe4ed);
+ color:#49334b;
+}
+header{
+ background:#ff9f43;color:white;
+ padding:22px;border-radius:22px;
+ text-align:center;box-shadow:0 5px 0 #e98232;
+}
+h1{margin:0;font-size:30px}
+.card{
+ background:white;padding:20px;
+ border-radius:20px;margin-top:18px;
+ box-shadow:0 4px 12px #00000012;
+}
+h2{font-size:19px;margin-top:0}
+input{
+ width:100%;padding:14px;
+ border:2px solid #f4d9e1;
+ border-radius:12px;font-size:16px;
+ margin:7px 0;
+}
+button{
+ border:0;background:#ff8b42;color:white;
+ padding:14px;border-radius:12px;
+ font-size:16px;font-weight:bold;
+ width:100%;margin-top:9px;
+}
+button:active{opacity:.8}
+.points{
+ font-size:38px;font-weight:bold;
+ color:#ff8b42;text-align:center;
+}
+.small{font-size:12px;color:#888}
+#message{font-size:14px;color:#d45b44}
+.rank{
+ display:flex;justify-content:space-between;
+ padding:12px 4px;border-bottom:1px solid #eee;
+}
+nav{
+ display:flex;gap:8px;margin-top:15px;
+}
+nav button{background:#fff;color:#e77937}
+nav button.active{background:#ff8b42;color:white}
+</style>
+</head>
+<body>
+
+<header>
+<h1>🍀 PUNI POINTS</h1>
+<p>Yポイント周回管理アプリ</p>
+</header>
+
+<div class="card">
+<h2>👤 ユーザー登録</h2>
+<input id="nickname" maxlength="16"
+placeholder="ニックネーム（16文字以内）">
+<button onclick="register()">登録・変更する</button>
+<p id="message"></p>
+</div>
+
+<div class="card">
+<h2>💰 あなたのYポイント</h2>
+<div class="points" id="total">0 pt</div>
+<p class="small" style="text-align:center">
+現在の登録ポイント
+</p>
+</div>
+
+<div class="card">
+<h2>➕ ポイントを記録</h2>
+<input id="addPoints" type="number"
+min="1" max="100000" placeholder="獲得ポイント">
+<button onclick="addPoints()">ポイントを追加</button>
+<p class="small">実際に獲得したポイントを手動で入力してください。</p>
+</div>
+
+<div class="card">
+<h2>🏆 全ユーザーランキング</h2>
+<button onclick="loadRanking()">ランキング更新</button>
+<div id="ranking">読み込み中...</div>
+</div>
+
+<div class="card">
+<h2>👑 プレミアムプラン</h2>
+<p>今後、便利な管理機能を追加予定！</p>
+<p><b>有料機能：準備中</b></p>
+<p class="small">決済機能はまだ実装されていません。</p>
+</div>
+
+<p class="small" style="text-align:center">
+PUNI POINTS © 2026
+</p>
+
+<script>
+const SUPABASE_URL = "ここにProject URL";
+const SUPABASE_KEY = "ここにPublishable Key";
+
+const db = window.supabase.createClient(
+ SUPABASE_URL,SUPABASE_KEY
+);
+
+let currentUser = null;
+
+function message(text){
+ document.getElementById("message").textContent=text;
+}
+
+async function initialize(){
+ try{
+  let {data,error} = await db.auth.getSession();
+  if(error) throw error;
+
+  if(!data.session){
+   const result = await db.auth.signInAnonymously();
+   if(result.error) throw result.error;
+   data = await db.auth.getSession();
+  }
+
+  const session = data.data.session;
+  currentUser = session.user;
+
+  await loadProfile();
+  await loadRanking();
+ }catch(e){
+  message("接続エラー："+e.message);
+ }
+}
+
+async function register(){
+ const name=document.getElementById("nickname").value.trim();
+
+ if(name.length<1 || name.length>16){
+  message("名前は1～16文字で入力してください");
+  return;
+ }
+
+ const {error}=await db.rpc("set_nickname",{
+  p_name:name
+ });
+
+ if(error){
+  message("登録エラー："+error.message);
+  return;
+ }
+
+ message("登録しました！");
+ await loadProfile();
+ await loadRanking();
+}
+
+async function loadProfile(){
+ if(!currentUser) return;
+
+ const {data,error}=await db
+  .from("profiles")
+  .select("nickname,total_points")
+  .eq("id",currentUser.id)
+  .maybeSingle();
+
+ if(error){
+  message("プロフィール取得エラー："+error.message);
+  return;
+ }
+
+ if(data){
+  document.getElementById("nickname").value=data.nickname||"";
+  document.getElementById("total").textContent=
+   Number(data.total_points||0).toLocaleString()+" pt";
+ }
+}
+
+async function addPoints(){
+ const input=document.getElementById("addPoints");
+ const amount=Number(input.value);
+
+ if(!Number.isInteger(amount)||amount<1||amount>100000){
+  alert("1～100000の整数を入力してください");
+  return;
+ }
+
+ const {error}=await db.rpc("add_points",{
+  p_points:amount
+ });
+
+ if(error){
+  alert("記録エラー："+error.message);
+  return;
+ }
+
+ input.value="";
+ alert("ポイントを記録しました！");
+ await loadProfile();
+ await loadRanking();
+}
+
+async function loadRanking(){
+ const box=document.getElementById("ranking");
+ box.textContent="読み込み中...";
+
+ const {data,error}=await db
+  .from("profiles")
+  .select("nickname,total_points")
+  .order("total_points",{ascending:false})
+  .limit(20);
+
+ if(error){
+  box.textContent="取得エラー："+error.message;
+  return;
+ }
+
+ box.innerHTML="";
+
+ if(!data || data.length===0){
+  box.textContent="まだランキングデータがありません";
+  return;
+ }
+
+ data.forEach((user,index)=>{
+  const row=document.createElement("div");
+  row.className="rank";
+
+  const name=document.createElement("span");
+  name.textContent=
+   (index+1)+"位 "+(user.nickname||"プレイヤー");
+
+  const score=document.createElement("b");
+  score.textContent=
+   Number(user.total_points||0).toLocaleString()+" pt";
+
+  row.append(name,score);
+  box.appendChild(row);
+ });
+}
+
+initialize();
+</script>
+</body>
+</html>
 const SUPABASE_URL = https://ijpbopehofhxabayblim.supabase.co/rest/v1/
 const SUPABASE_KEY = sb_publishable_lgnKEFNyDjoOtfgU7WR3xQ_AEdUd45N
+
